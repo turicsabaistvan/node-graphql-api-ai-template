@@ -49,7 +49,8 @@ docker run --rm -p 4000:4000 graphql-api
 
 The image listens on `PORT` (default `4000`) and exposes a healthcheck against
 `/graphql`. `.github/workflows/03-build-push-image.yml` publishes
-`ghcr.io/<owner>/<repo>` on pushes to `main`, on `v*` tags, and on manual dispatch.
+`ghcr.io/<owner>/<repo>` when run manually from the Actions tab (`workflow_dispatch`);
+it does not run on pushes.
 
 ## Deploy (Hetzner + Cloudflare)
 

@@ -79,6 +79,7 @@ jobs:
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
@@ -149,7 +150,7 @@ jobs:
           # the job, so prefer a long-lived PAT.
           ghcr_token="${GHCR_TOKEN_SECRET:-}"
           if [ -z "$ghcr_token" ]; then
-            ghcr_token="$GITHUB_TOKEN"
+            ghcr_token="${GITHUB_TOKEN:-}"
             echo "::warning::GHCR_TOKEN secret is not set. Falling back to the ephemeral GITHUB_TOKEN; the server can only pull the image while the package stays public."
           fi
           echo "TF_VAR_ghcr_token=${ghcr_token}" >> "$GITHUB_ENV"
