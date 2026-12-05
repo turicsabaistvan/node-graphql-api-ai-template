@@ -131,3 +131,41 @@ resource "cloudflare_dns_record" "app" {
   proxied = false
   comment = "Managed by Terraform for ${var.server_name}"
 }
+
+# Runs on every apply: timestamp() changes the resource, so Terraform always
+# reinstalls Docker if missing, writes the compose files, pulls the current image
+# tag and (re)starts the containers on the server.
+resource "terraform_data" "deploy" {
+  count = var.ssh_private_key_path == "" ? 0 : 1
+
+  triggers_replace = {
+    image_url = var.image_url
+    nonce     = var.force_redeploy_nonce
+    always    = timestamp()
+  }
+
+  depends_on = [hcloud_server.app]
+
+  connection {
+    type        = "ssh"
+    host        = hcloud_primary_ip.app.ip_address
+    user        = "root"
+    private_key = file(pathexpand(var.ssh_private_key_path))
+    timeout     = "10m"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "set -eu",
+      "cloud-init status --wait >/dev/null 2>&1 || true",
+      "export DEBIAN_FRONTEND=noninteractive",
+      "if ! command -v docker >/dev/null 2>&1; then apt-get update -y && apt-get install -y ca-certificates curl docker.io docker-compose-v2; fi",
+      "systemctl enable --now docker",
+      "mkdir -p /opt/app",
+      "echo '${base64encode(local.compose_file)}' | base64 -d > /opt/app/docker-compose.yml",
+      "echo '${base64encode(local.caddyfile)}' | base64 -d > /opt/app/Caddyfile",
+      "if [ -n '${local.ghcr_token_b64}' ] && [ -n '${var.ghcr_user}' ]; then echo '${local.ghcr_token_b64}' | base64 -d | docker login ghcr.io -u '${var.ghcr_user}' --password-stdin; fi",
+      "cd /opt/app && docker compose pull && docker compose up -d --remove-orphans",
+    ]
+  }
+}

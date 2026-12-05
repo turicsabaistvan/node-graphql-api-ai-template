@@ -9,6 +9,10 @@ cloudflare_zone_id   = "your-cloudflare-zone-id"
 
 ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@example.com"
 
+# Enables the deploy provisioner: on every apply Terraform installs Docker if
+# missing, pulls image_url and (re)starts the containers over SSH.
+ssh_private_key_path = "~/.ssh/id_ed25519"
+
 ghcr_user  = "your-github-username"
 ghcr_token = "ghp_yourPersonalAccessToken"
 

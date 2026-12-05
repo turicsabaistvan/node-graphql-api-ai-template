@@ -72,7 +72,13 @@ variable "location" {
 }
 
 variable "force_redeploy_nonce" {
-  description = "Change this value to replace the server and pull the image again."
+  description = "Change this value to replace the server and run cloud-init again."
+  type        = string
+  default     = ""
+}
+
+variable "ssh_private_key_path" {
+  description = "Path to the SSH private key used for the deploy provisioner. Leave empty to skip Terraform-driven deployment."
   type        = string
   default     = ""
 }

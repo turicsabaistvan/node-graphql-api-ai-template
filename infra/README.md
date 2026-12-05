@@ -37,6 +37,21 @@ The GHCR package is private by default. Either add a `GHCR_TOKEN` PAT with
 
 ## Important behavior
 
+Terraform deploys the application on **every apply**. The `terraform_data.deploy`
+resource uses a changing `timestamp()` trigger, so each `terraform apply` opens an SSH
+connection to the server and:
+
+1. installs `docker.io` + `docker-compose-v2` if Docker is missing,
+2. writes `/opt/app/docker-compose.yml` and `/opt/app/Caddyfile`,
+3. logs in to GHCR (when a token is configured),
+4. runs `docker compose pull` and `docker compose up -d --remove-orphans`.
+
+That makes pushing a new `:latest` image and re-running workflow 04 enough to update
+production. The deploy provisioner is skipped when `ssh_private_key_path` is empty (for
+example a local apply without SSH access); the server then only has what cloud-init did
+on first boot. Because the provisioner is triggered by `timestamp()`, `terraform plan`
+always reports a replacement of `terraform_data.deploy` — that is expected.
+
 Hetzner allows the same public key only once per project, so the workflow matches the
 public key derived from `SSH_PRIVATE_KEY` against the existing project keys by key
 material (not by name) and imports a match. A key that already exists under another name
@@ -48,8 +63,8 @@ destroying.
 `hcloud_server.user_data` is ForceNew. Changing `image_url`, `domain_name`, or the GHCR
 token replaces the server and runs cloud-init again; the stable primary IP keeps DNS and
 TLS working across the replacement. The API is stateless (in-memory seed data), so a
-replacement only loses data written since the previous start. Set the `force_redeploy`
-workflow input to pull the same `:latest` tag again.
+replacement only loses data written since the previous start. `force_redeploy` forces
+such a replacement even when nothing else changed.
 
 ## Applying locally
 

@@ -61,8 +61,10 @@ caveats.
 
 Run `.github/workflows/04-hetzner-infra.yml` from the Actions tab with `action: apply`
 or `action: destroy`. Defaults target `node-graphql-api.turicsaba.hu` and
-`ghcr.io/<owner>/<repo>:latest`; set `force_redeploy` to replace the server and pull the
-image again.
+`ghcr.io/<owner>/<repo>:latest`. Every apply deploys over SSH: Terraform installs Docker
+if it is missing, pulls the image and restarts the containers (`terraform_data.deploy`,
+triggered on each apply), so a new `:latest` image only needs a fresh workflow run.
+Set `force_redeploy` to also replace the server itself.
 
 ```bash
 cd infra
