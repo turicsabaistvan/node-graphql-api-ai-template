@@ -24,7 +24,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Configure Claude workspace trust & install CLI
         run: |
@@ -57,8 +56,12 @@ jobs:
           set -euo pipefail
           BRANCH="feat/issue-${ISSUE_NUM}"
           git checkout -B "$BRANCH"
-          if [ -f package.json ]; then npm ci; fi
-          claude -p "Implement GitHub Issue #${ISSUE_NUM}: ${ISSUE_TITLE}\n\n${ISSUE_BODY}\n\nFollow CLAUDE.md, include seed data and tests, and run format, lint, typecheck, test, and build." \
+          if [ -f package-lock.json ]; then
+            npm ci
+          elif [ -f package.json ]; then
+            npm install
+          fi
+          claude -p "Implement GitHub Issue #${ISSUE_NUM}: ${ISSUE_TITLE}\n\n${ISSUE_BODY}\n\nFollow CLAUDE.md, include seed data and tests, generate package-lock.json if missing, and run format, lint, typecheck, test, and build." \
             --allowedTools "Read,Edit,MultiEdit,Write,Bash,Glob,Grep"
           git add -A
           if ! git diff --cached --quiet; then
