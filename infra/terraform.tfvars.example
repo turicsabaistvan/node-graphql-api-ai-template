@@ -1,0 +1,20 @@
+# Copy this file to terraform.tfvars and fill in the values, or export the
+# corresponding TF_VAR_* environment variables instead.
+#
+# terraform.tfvars is gitignored; never commit real tokens.
+
+hcloud_token         = "your-hetzner-cloud-api-token"
+cloudflare_api_token = "your-cloudflare-api-token"
+cloudflare_zone_id   = "your-cloudflare-zone-id"
+
+ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@example.com"
+
+ghcr_user  = "your-github-username"
+ghcr_token = "ghp_yourPersonalAccessToken"
+
+image_url       = "ghcr.io/turicsabaistvan/node-graphql-api-ai-template:latest"
+domain_name     = "node-graphql-api.turicsaba.hu"
+dns_record_name = "node-graphql-api"
+server_name     = "node-graphql-api-hetzner"
+server_type     = "cx23"
+location        = "fsn1"

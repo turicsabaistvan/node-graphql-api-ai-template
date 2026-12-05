@@ -1,0 +1,28 @@
+# Version control and tooling
+.git
+.github
+.claude
+
+# Dependencies and build output
+node_modules
+dist
+site
+coverage
+
+# Tests and infrastructure
+tests
+infra
+
+# Docs and secrets
+*.md
+.env
+.env.*
+*.log
+
+# Local configs not needed by the image build
+.prettierrc
+.prettierignore
+eslint.config.mjs
+vitest.config.ts
+Dockerfile
+.dockerignore

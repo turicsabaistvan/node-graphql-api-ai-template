@@ -37,6 +37,39 @@ npm start
 `npm run build` writes `site/index.html` and `site/schema.graphql`, ready for GitHub Pages.
 The CI workflow also copies the coverage report into `site/coverage/`.
 
+## Docker
+
+The multi-stage `Dockerfile` builds the API on `node:22-alpine`, installs production-only
+dependencies, and runs as the non-root `node` user under `tini`.
+
+```bash
+docker build -t graphql-api .
+docker run --rm -p 4000:4000 graphql-api
+```
+
+The image listens on `PORT` (default `4000`) and exposes a healthcheck against
+`/graphql`. `.github/workflows/03-build-push-image.yml` publishes
+`ghcr.io/<owner>/<repo>` on pushes to `main`, on `v*` tags, and on manual dispatch.
+
+## Deploy (Hetzner + Cloudflare)
+
+`infra/` is a Terraform root module that provisions a Hetzner server running the image
+behind Caddy (automatic HTTPS) and a Cloudflare `A` record. See
+[`infra/README.md`](infra/README.md) for the required secrets and the state-handling
+caveats.
+
+Run `.github/workflows/04-hetzner-infra.yml` from the Actions tab with `action: apply`
+or `action: destroy`. Defaults target `node-graphql-api.turicsaba.hu` and
+`ghcr.io/<owner>/<repo>:latest`; set `force_redeploy` to replace the server and pull the
+image again.
+
+```bash
+cd infra
+terraform init
+cp terraform.tfvars.example terraform.tfvars   # fill in real values
+terraform apply
+```
+
 ## Schema overview
 
 Queries:
@@ -130,6 +163,9 @@ src/
   server.ts    GraphQL Yoga HTTP server
 scripts/
   build-site.mjs  static GitHub Pages documentation generator
+infra/
+  *.tf         Hetzner + Cloudflare Terraform module
+  cloud-init.yaml.tftpl  server bootstrap (Docker + Caddy + image pull)
 tests/
   *.test.ts    unit, seed, and GraphQL operation/integration tests
 ```

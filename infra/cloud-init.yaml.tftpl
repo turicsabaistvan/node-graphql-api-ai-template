@@ -1,0 +1,45 @@
+#cloud-config
+# redeploy: ${redeploy_nonce}
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - docker.io
+  - docker-compose-v2
+
+write_files:
+  - path: /opt/app/docker-compose.yml
+    owner: root:root
+    permissions: '0644'
+    content: ${jsonencode(compose_file)}
+  - path: /opt/app/Caddyfile
+    owner: root:root
+    permissions: '0644'
+    content: ${jsonencode(caddyfile)}
+  - path: /opt/app/ghcr-token
+    owner: root:root
+    permissions: '0600'
+    encoding: b64
+    content: ${ghcr_token_b64}
+
+runcmd:
+  - |
+    set -euo pipefail
+    systemctl enable --now docker
+
+    if [ -s /opt/app/ghcr-token ]; then
+      docker login ghcr.io -u '${ghcr_user}' --password-stdin < /opt/app/ghcr-token
+    fi
+    rm -f /opt/app/ghcr-token
+
+    for _ in $(seq 1 60); do
+      resolved=$(getent ahostsv4 '${domain_name}' | awk '{print $1; exit}' || true)
+      if [ "$resolved" = '${expected_ip}' ]; then
+        break
+      fi
+      sleep 5
+    done
+
+    cd /opt/app
+    docker compose pull
+    docker compose up -d --remove-orphans

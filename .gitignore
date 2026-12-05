@@ -156,3 +156,10 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Terraform (keep infra/.terraform.lock.hcl and terraform.tfvars.example tracked)
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfvars
+infra/crash*.log

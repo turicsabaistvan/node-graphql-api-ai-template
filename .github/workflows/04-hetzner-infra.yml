@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "Terraform action (apply or destroy)"
+        description: "Terraform action"
         required: true
-        default: "apply"
+        default: apply
         type: choice
         options:
           - apply
@@ -14,130 +14,257 @@ on:
       server_name:
         description: "Hetzner server name"
         required: true
-        default: "nextjs-ai-hetzner"
+        default: node-graphql-api-hetzner
         type: string
       server_type:
         description: "Hetzner server type"
         required: true
-        default: "cx23"
+        default: cx23
         type: string
       location:
         description: "Hetzner location"
         required: true
-        default: "fsn1"
+        default: fsn1
         type: string
       image_url:
-        description: "Docker image URL"
-        required: true
-        default: "ghcr.io/turicsabaistvan/nextjs-ai-test:latest"
+        description: "Container image to deploy (default: ghcr.io/<repo>:latest)"
+        required: false
+        default: ""
         type: string
       domain_name:
-        description: "Target HTTPS domain"
+        description: "Public hostname served by Caddy"
         required: true
-        default: "nextjs-ai-template.turicsaba.hu"
+        default: node-graphql-api.turicsaba.hu
         type: string
       dns_record_name:
-        description: "Cloudflare DNS record name"
+        description: "Cloudflare record name (label or @ for apex)"
         required: true
-        default: "nextjs-ai-template"
+        default: node-graphql-api
         type: string
+      force_redeploy:
+        description: "Replace the server and pull the image again"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+concurrency:
+  group: terraform-${{ inputs.server_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
+  TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+  TF_VAR_server_name: ${{ inputs.server_name }}
+  TF_VAR_server_type: ${{ inputs.server_type }}
+  TF_VAR_location: ${{ inputs.location }}
+  TF_VAR_domain_name: ${{ inputs.domain_name }}
+  TF_VAR_dns_record_name: ${{ inputs.dns_record_name }}
 
 jobs:
   terraform:
+    name: Terraform ${{ inputs.action }}
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: infra
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      GHCR_TOKEN_SECRET: ${{ secrets.GHCR_TOKEN }}
+      GHCR_USER_SECRET: ${{ secrets.GHCR_USER }}
+      INPUT_ACTION: ${{ inputs.action }}
+      INPUT_IMAGE_URL: ${{ inputs.image_url }}
+      INPUT_FORCE_REDEPLOY: ${{ inputs.force_redeploy }}
+      INPUT_SERVER_NAME: ${{ inputs.server_name }}
+      INPUT_DOMAIN_NAME: ${{ inputs.domain_name }}
+      INPUT_DNS_RECORD_NAME: ${{ inputs.dns_record_name }}
+      STATE_ARTIFACT: tfstate-${{ inputs.server_name }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: hashicorp/setup-terraform@v3
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "1.9.8"
+          terraform_version: 1.17.3
 
-      - name: Validate secrets
-        env:
-          HCLOUD_TOKEN_VAL: ${{ secrets.HCLOUD_TOKEN }}
-          CF_TOKEN_VAL: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ZONE_VAL: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          SSH_KEY_VAL: ${{ secrets.SSH_PRIVATE_KEY }}
+      - name: Validate required secrets
         run: |
-          if [ -z "$HCLOUD_TOKEN_VAL" ] || [ -z "$CF_TOKEN_VAL" ] || [ -z "$CF_ZONE_VAL" ] || [ -z "$SSH_KEY_VAL" ]; then
-            echo "ERROR: Missing required secrets (HCLOUD_TOKEN, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID, SSH_PRIVATE_KEY)."
-            exit 1
-          fi
+          set -euo pipefail
+          missing=0
+          for name in HCLOUD_TOKEN CLOUDFLARE_API_TOKEN CLOUDFLARE_ZONE_ID SSH_PRIVATE_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Required secret $name is not set"
+              missing=1
+            fi
+          done
+          exit "$missing"
 
-      - name: Restore Terraform state artifact
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: tfstate-${{ inputs.server_name }}
-          path: infra
-
-      - name: Terraform Init
-        run: terraform init
-
-      - name: Import existing Hetzner server if present
-        if: ${{ inputs.action == 'apply' }}
-        env:
-          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-          TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
-          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          TF_VAR_ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
-          TF_VAR_ghcr_token: ${{ secrets.GITHUB_TOKEN }}
-          TF_VAR_ghcr_user: ${{ github.actor }}
-          TF_VAR_image_url: ${{ inputs.image_url }}
-          TF_VAR_domain_name: ${{ inputs.domain_name }}
-          TF_VAR_dns_record_name: ${{ inputs.dns_record_name }}
-          TF_VAR_server_name: ${{ inputs.server_name }}
-          TF_VAR_server_type: ${{ inputs.server_type }}
-          TF_VAR_location: ${{ inputs.location }}
+      - name: Restore Terraform state
         run: |
-          if terraform state show hcloud_server.app >/dev/null 2>&1; then
-            echo "hcloud_server.app already in state."
+          set -euo pipefail
+          run_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${STATE_ARTIFACT}&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].workflow_run.id // empty')
+          if [ -z "$run_id" ]; then
+            echo "::notice::No previous state artifact '${STATE_ARTIFACT}' found; starting with empty state."
             exit 0
           fi
+          echo "Restoring '${STATE_ARTIFACT}' from run ${run_id}"
+          gh run download "$run_id" -n "$STATE_ARTIFACT" -D "${GITHUB_WORKSPACE}/infra"
 
-          SERVER_ID=$(curl -sf -H "Authorization: Bearer ${HCLOUD_TOKEN}" \
-            "https://api.hetzner.cloud/v1/servers?name=${{ inputs.server_name }}" \
-            | jq -r '.servers[0].id // empty')
-
-          if [ -n "$SERVER_ID" ]; then
-            echo "Found existing server '${{ inputs.server_name }}' (ID: $SERVER_ID). Importing..."
-            terraform import hcloud_server.app "$SERVER_ID"
-          else
-            echo "Server '${{ inputs.server_name }}' does not exist yet. Will create."
-          fi
-
-      - name: Terraform Apply or Destroy
-        env:
-          TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
-          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-          TF_VAR_ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
-          TF_VAR_ghcr_token: ${{ secrets.GITHUB_TOKEN }}
-          TF_VAR_ghcr_user: ${{ github.actor }}
-          TF_VAR_image_url: ${{ inputs.image_url }}
-          TF_VAR_domain_name: ${{ inputs.domain_name }}
-          TF_VAR_dns_record_name: ${{ inputs.dns_record_name }}
-          TF_VAR_server_name: ${{ inputs.server_name }}
-          TF_VAR_server_type: ${{ inputs.server_type }}
-          TF_VAR_location: ${{ inputs.location }}
+      - name: Prepare deployment inputs
         run: |
-          if [ "${{ inputs.action }}" = "destroy" ]; then
-            terraform destroy -auto-approve
-          else
-            terraform apply -auto-approve
-            terraform output
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$RUNNER_TEMP/deploy_key"
+          chmod 600 "$RUNNER_TEMP/deploy_key"
+
+          if ! public_key=$(ssh-keygen -y -f "$RUNNER_TEMP/deploy_key" 2>/dev/null); then
+            echo "::error::SSH_PRIVATE_KEY cannot be read (is it passphrase-protected?)"
+            exit 1
+          fi
+          echo "TF_VAR_ssh_public_key=${public_key}" >> "$GITHUB_ENV"
+
+          image_url="${INPUT_IMAGE_URL}"
+          if [ -z "$image_url" ]; then
+            image_url="ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+          fi
+          echo "TF_VAR_image_url=${image_url}" >> "$GITHUB_ENV"
+
+          # The token only matters for private packages. GITHUB_TOKEN expires after
+          # the job, so prefer a long-lived PAT.
+          ghcr_token="${GHCR_TOKEN_SECRET:-}"
+          if [ -z "$ghcr_token" ]; then
+            ghcr_token="$GITHUB_TOKEN"
+            echo "::warning::GHCR_TOKEN secret is not set. Falling back to the ephemeral GITHUB_TOKEN; the server can only pull the image while the package stays public."
+          fi
+          echo "TF_VAR_ghcr_token=${ghcr_token}" >> "$GITHUB_ENV"
+          echo "TF_VAR_ghcr_user=${GHCR_USER_SECRET:-$GITHUB_REPOSITORY_OWNER}" >> "$GITHUB_ENV"
+
+          # user_data is ForceNew, so the nonce must stay identical between runs.
+          # It is restored with the state and only rotated when force_redeploy is set.
+          nonce=""
+          if [ -f infra/deploy-nonce.txt ]; then
+            nonce=$(cat infra/deploy-nonce.txt)
+          fi
+          if [ "${INPUT_FORCE_REDEPLOY}" = "true" ]; then
+            nonce="$GITHUB_RUN_ID"
+          fi
+          echo "TF_VAR_force_redeploy_nonce=${nonce}" >> "$GITHUB_ENV"
+          echo "DEPLOY_NONCE=${nonce}" >> "$GITHUB_ENV"
+          echo "Deploying image ${image_url} with nonce '${nonce}'"
+
+      - name: Terraform init
+        working-directory: infra
+        run: terraform init -input=false
+
+      - name: Terraform fmt
+        working-directory: infra
+        run: terraform fmt -check -recursive
+
+      - name: Terraform validate
+        working-directory: infra
+        run: terraform validate
+
+      - name: Import existing resources
+        working-directory: infra
+        run: |
+          set -euo pipefail
+
+          state_has() { terraform state list 2>/dev/null | grep -qx "$1"; }
+
+          hcloud_id() {
+            curl -fsS -H "Authorization: Bearer ${HCLOUD_TOKEN}" \
+              --get "https://api.hetzner.cloud/v1/$1" --data-urlencode "name=$2" \
+              | jq -r --arg key "$1" '.[$key][0].id // empty'
+          }
+
+          import_if_missing() {
+            local address="$1" id="$2" name="$3"
+            if state_has "$address"; then
+              echo "::notice::${address} already in state"
+              return 0
+            fi
+            if [ -z "$id" ]; then
+              echo "::notice::${name} does not exist in Hetzner/Cloudflare; nothing to import"
+              return 0
+            fi
+            echo "Importing ${address} (${name}) as ${id}"
+            terraform import -input=false "$address" "$id"
+          }
+
+          import_if_missing hcloud_ssh_key.app \
+            "$(hcloud_id ssh_keys "${INPUT_SERVER_NAME}-key")" "${INPUT_SERVER_NAME}-key"
+          import_if_missing hcloud_firewall.app \
+            "$(hcloud_id firewalls "${INPUT_SERVER_NAME}-fw")" "${INPUT_SERVER_NAME}-fw"
+          import_if_missing hcloud_primary_ip.app \
+            "$(hcloud_id primary_ips "${INPUT_SERVER_NAME}-ip")" "${INPUT_SERVER_NAME}-ip"
+          import_if_missing hcloud_server.app \
+            "$(hcloud_id servers "${INPUT_SERVER_NAME}")" "${INPUT_SERVER_NAME}"
+
+          case "${INPUT_DNS_RECORD_NAME}" in
+            "@") fqdn="${INPUT_DOMAIN_NAME}" ;;
+            *.*) fqdn="${INPUT_DNS_RECORD_NAME}" ;;
+            *) fqdn="${INPUT_DNS_RECORD_NAME}.${INPUT_DOMAIN_NAME}" ;;
+          esac
+          record_id=$(curl -fsS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            --get "https://api.cloudflare.com/client/v4/zones/${CLOUDFLARE_ZONE_ID}/dns_records" \
+            --data-urlencode "type=A" --data-urlencode "name=${fqdn}" \
+            | jq -r '.result[0].id // empty')
+          import_if_missing cloudflare_dns_record.app "${record_id:+${CLOUDFLARE_ZONE_ID}/${record_id}}" "$fqdn"
+
+          echo "Resources in state:"
+          terraform state list || true
+
+          # Hetzner does not return user_data after creation, so an imported server
+          # cannot restore it. The next plan may replace the server once.
+          if state_has hcloud_server.app; then
+            echo "::notice::If this server was imported, user_data is unknown and the plan may replace it."
           fi
 
-      - name: Save Terraform state artifact
+      - name: Terraform apply
+        if: inputs.action == 'apply'
+        working-directory: infra
+        run: terraform apply -auto-approve -input=false
+
+      - name: Persist deploy nonce
+        if: inputs.action == 'apply'
+        working-directory: infra
+        run: printf '%s\n' "${DEPLOY_NONCE}" > deploy-nonce.txt
+
+      - name: Terraform destroy
+        if: inputs.action == 'destroy'
+        working-directory: infra
+        run: |
+          set -euo pipefail
+          if [ -z "$(terraform state list)" ]; then
+            echo "::error::State is empty; refusing to run destroy on nothing."
+            exit 1
+          fi
+          terraform destroy -auto-approve -input=false
+
+      - name: Upload Terraform state
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tfstate-${{ inputs.server_name }}
           path: |
             infra/terraform.tfstate
-            infra/terraform.tfstate.backup
-          if-no-files-found: ignore
+            infra/deploy-nonce.txt
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 90
