@@ -56,22 +56,7 @@ jobs:
           if [ -d dist ]; then cp -r dist/* site/ 2>/dev/null || true; fi
           if [ -d coverage ]; then mkdir -p site/coverage && cp -r coverage/* site/coverage/ 2>/dev/null || true; fi
           if [ ! -f site/index.html ]; then
-            cat <<'HTML' > site/index.html
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>GraphQL API — Build & Test Status</title>
-</head>
-<body>
-  <h1>JavaScript GraphQL API</h1>
-  <p>Build and automated test suite passed.</p>
-  <ul>
-    <li><a href="./coverage/">Test Coverage Report</a></li>
-  </ul>
-</body>
-</html>
-HTML
+            node -e 'const fs=require("fs");fs.writeFileSync("site/index.html","<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"/><title>GraphQL API</title></head><body><h1>JavaScript GraphQL API</h1><p>Build and tests passed.</p><p><a href=\"./coverage/\">Coverage</a></p></body></html>");'
           fi
 
       - name: Upload Pages artifact
