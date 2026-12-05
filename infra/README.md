@@ -37,6 +37,14 @@ The GHCR package is private by default. Either add a `GHCR_TOKEN` PAT with
 
 ## Important behavior
 
+Hetzner allows the same public key only once per project, so the workflow matches the
+public key derived from `SSH_PRIVATE_KEY` against the existing project keys by key
+material (not by name) and imports a match. A key that already exists under another name
+is reused; the first apply then renames it to `<server_name>-key`. Because the key is a
+managed resource, `terraform destroy` deletes it — if the same key is used by other
+servers, remove it from the state (`terraform state rm hcloud_ssh_key.app`) before
+destroying.
+
 `hcloud_server.user_data` is ForceNew. Changing `image_url`, `domain_name`, or the GHCR
 token replaces the server and runs cloud-init again; the stable primary IP keeps DNS and
 TLS working across the replacement. The API is stateless (in-memory seed data), so a

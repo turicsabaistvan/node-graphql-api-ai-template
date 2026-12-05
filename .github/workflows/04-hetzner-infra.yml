@@ -208,8 +208,16 @@ jobs:
             terraform import -input=false "$address" "$id"
           }
 
-          import_if_missing hcloud_ssh_key.app \
-            "$(hcloud_id ssh_keys "${INPUT_SERVER_NAME}-key")" "${INPUT_SERVER_NAME}-key"
+          # A public key can be registered only once per Hetzner project and may
+          # already exist under a different name. Match on the key material so the
+          # existing key is imported instead of failing with 409 uniqueness_error.
+          ssh_key_id=$(curl -fsS -H "Authorization: Bearer ${HCLOUD_TOKEN}" \
+            --get "https://api.hetzner.cloud/v1/ssh_keys" --data-urlencode "per_page=100" \
+            | jq -r --arg key "${TF_VAR_ssh_public_key}" '
+                def material: split(" ") | .[0:2] | join(" ");
+                [.ssh_keys[] | select((.public_key | material) == ($key | material)) | .id]
+                | .[0] // empty')
+          import_if_missing hcloud_ssh_key.app "$ssh_key_id" "${INPUT_SERVER_NAME}-key"
           import_if_missing hcloud_firewall.app \
             "$(hcloud_id firewalls "${INPUT_SERVER_NAME}-fw")" "${INPUT_SERVER_NAME}-fw"
           import_if_missing hcloud_primary_ip.app \
