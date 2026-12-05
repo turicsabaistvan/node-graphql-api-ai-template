@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+site
+package-lock.json
+.github/workflows
+.claude
+CLAUDE.md
