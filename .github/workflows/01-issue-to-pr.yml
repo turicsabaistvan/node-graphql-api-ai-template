@@ -1,0 +1,87 @@
+name: 01 - Issue to PR (Claude Code)
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  implement-issue:
+    if: github.event.label.name == 'ai-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Configure Claude workspace trust & install CLI
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const cfgPath = path.join(process.env.HOME, ".claude.json");
+            let cfg = {};
+            if (fs.existsSync(cfgPath)) cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+            cfg.projects = cfg.projects || {};
+            cfg.projects[process.cwd()] = { ...(cfg.projects[process.cwd()] || {}), hasTrustDialogAccepted: true };
+            fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+          '
+          npm install -g @anthropic-ai/claude-code
+
+      - name: Implement issue on feature branch
+        env:
+          ANTHROPIC_BASE_URL: https://api.deepseek.com/anthropic
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_MODEL: deepseek-chat
+          ANTHROPIC_SMALL_FAST_MODEL: deepseek-chat
+          API_TIMEOUT_MS: "600000"
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set -euo pipefail
+          BRANCH="feat/issue-${ISSUE_NUM}"
+          git checkout -B "$BRANCH"
+          if [ -f package.json ]; then npm ci; fi
+          claude -p "Implement GitHub Issue #${ISSUE_NUM}: ${ISSUE_TITLE}\n\n${ISSUE_BODY}\n\nFollow CLAUDE.md, include seed data and tests, and run format, lint, typecheck, test, and build." \
+            --allowedTools "Read,Edit,MultiEdit,Write,Bash,Glob,Grep"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "feat: implement issue #${ISSUE_NUM}"
+            git push -u origin "$BRANCH" --force
+          fi
+
+      - name: Create Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          set -euo pipefail
+          BRANCH="feat/issue-${ISSUE_NUM}"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            if ! gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number' | grep -qE '^[0-9]+$'; then
+              gh pr create \
+                --base main \
+                --head "$BRANCH" \
+                --title "feat(#${ISSUE_NUM}): ${ISSUE_TITLE}" \
+                --body "Automated implementation for Issue #${ISSUE_NUM}. Closes #${ISSUE_NUM}"
+            fi
+          fi
